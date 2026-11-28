@@ -1,4 +1,4 @@
-import type { Event, Rule } from "./api";
+import type { Detail, Event, Rule } from "./api";
 
 export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -278,4 +278,76 @@ export function auditView(event: Event): AuditView {
       break;
   }
   return v;
+}
+
+// Presentation order only: the backend returns failed codes alphabetically.
+const issueOrder = [
+  "DUPLICATE_INVOICE",
+  "TOTAL_MISMATCH",
+  "SUBTOTAL_MISMATCH",
+  "LINE_TOTAL_MISMATCH",
+  "TAX_RATE_MISMATCH",
+  "UNAPPROVED_VENDOR",
+  "AMOUNT_OUTLIER",
+  "CURRENCY_MISMATCH",
+  "MISSING_REQUIRED_FIELD",
+  "ARITHMETIC_INCOMPLETE",
+  "INVALID_DATE",
+  "INVALID_DATE_RANGE",
+];
+export function orderedIssues(codes: readonly string[]): string[] {
+  const rank = (code: string) => {
+    const index = issueOrder.indexOf(code);
+    return index === -1 ? issueOrder.length : index;
+  };
+  return [...new Set(codes)].sort(
+    (a, b) => rank(a) - rank(b) || a.localeCompare(b),
+  );
+}
+export type IssueKind = "duplicate" | "amount" | "supplier" | "data";
+export function issueKind(code: string): IssueKind {
+  if (code === "DUPLICATE_INVOICE" || code === "DUPLICATE_FILE")
+    return "duplicate";
+  if (/MISMATCH$|^AMOUNT_|PRECISION|NEGATIVE|TAX_RATE/.test(code))
+    return code === "CURRENCY_MISMATCH" ? "supplier" : "amount";
+  if (code === "UNAPPROVED_VENDOR" || code === "AMOUNT_OUTLIER")
+    return "supplier";
+  return "data";
+}
+export type NextStep = { label: string; detail: string; done?: boolean };
+// Guidance only. The backend re-checks every action; this never grants authority.
+export function nextStep(
+  invoice: Pick<
+    Detail,
+    "status" | "revision" | "validated_revision" | "review_required" | "validations" | "reviews"
+  >,
+  dirty = false,
+): NextStep {
+  const approved = invoice.reviews.some(
+    (r) => r.revision === invoice.revision && r.decision === "APPROVE",
+  );
+  const blockers = invoice.validations.some(
+    (r) => !r.passed && r.severity === "BLOCKER",
+  );
+  switch (invoice.status) {
+    case "RECEIVED":
+      return { label: "Start extraction", detail: "Review the source, then extract its fields." };
+    case "EXTRACTING":
+      return { label: "Wait for extraction", detail: "Fields and checks appear when the attempt finishes." };
+    case "EXTRACTION_FAILED":
+      return { label: "Retry extraction", detail: "Check the source document before another attempt." };
+    case "POSTED":
+      return { label: "No action needed", detail: "Posted to the internal ledger. The record is immutable.", done: true };
+    case "REJECTED":
+      return { label: "No action needed", detail: "Rejected. The decision is final.", done: true };
+  }
+  if (dirty)
+    return { label: "Save or discard corrections", detail: "Decisions apply only to a saved revision." };
+  if (invoice.validated_revision !== invoice.revision)
+    return { label: `Revalidate revision ${invoice.revision}`, detail: "Checks must run on the current saved data." };
+  if (blockers)
+    return { label: "Resolve blocking checks", detail: "Verify the source, correct confirmed errors and revalidate, or reject with a reason." };
+  if (invoice.review_required && !approved)
+    return { label: `Approve revision ${invoice.revision}`, detail: "Posting requires human approval of this revision." };
+  return { label: "Ready for posting", detail: "Posting runs fresh checks and creates an immutable ledger entry." };
 }

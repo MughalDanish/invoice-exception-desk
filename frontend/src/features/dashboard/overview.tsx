@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -13,6 +13,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   LabelList,
   ResponsiveContainer,
   Tooltip as ChartTooltip,
@@ -35,6 +36,16 @@ import {
 } from "@/lib/presentation";
 import type { Stats } from "@/lib/api";
 import { useOverview } from "./queries";
+// Mirrors the status badge palette so the chart and tables read the same way.
+const statusColors: Record<string, string> = {
+  RECEIVED: "#8a9a90",
+  EXTRACTING: "#4169a0",
+  NEEDS_REVIEW: "#c08a2e",
+  READY_TO_POST: "#367a64",
+  POSTED: "#155e51",
+  REJECTED: "#b4574c",
+  EXTRACTION_FAILED: "#b4574c",
+};
 export function Overview() {
   const query = useOverview();
   const { readOnly } = useDesk();
@@ -44,7 +55,7 @@ export function Overview() {
       <Heading
         eyebrow="ACCOUNTS PAYABLE"
         title="Overview"
-        subtitle="A clear view of your invoices and the work ahead."
+        subtitle="What needs a decision today, and where every invoice stands."
       >
         {!readOnly && (
           <Button onClick={() => setUpload(true)}>
@@ -79,7 +90,11 @@ function OverviewContent({ stats }: { stats: Stats }) {
   const work = useInvoiceList({ page: 1, limit: 5, status: workStatus });
   const distribution = Object.entries(stats.by_status)
     .filter(([, count]) => count > 0)
-    .map(([status, count]) => ({ name: stateLabel(status), count }));
+    .map(([status, count]) => ({
+      name: stateLabel(status),
+      count,
+      color: statusColors[status] || "#7b8c82",
+    }));
   const metrics = [
     {
       label: "Total invoices",
@@ -87,6 +102,7 @@ function OverviewContent({ stats }: { stats: Stats }) {
       icon: FileStack,
       note: "Documents in your workspace",
       href: "/invoices/",
+      tone: "neutral",
     },
     {
       label: "Needs review",
@@ -94,6 +110,7 @@ function OverviewContent({ stats }: { stats: Stats }) {
       icon: CircleAlert,
       note: "Waiting for a human decision",
       href: "/exceptions/",
+      tone: needsReview ? "attention" : "neutral",
     },
     {
       label: "Ready to post",
@@ -101,6 +118,7 @@ function OverviewContent({ stats }: { stats: Stats }) {
       icon: Clock3,
       note: "Passed current checks",
       href: "/invoices/",
+      tone: "ready",
     },
     {
       label: "Posted",
@@ -108,25 +126,32 @@ function OverviewContent({ stats }: { stats: Stats }) {
       icon: CheckCheck,
       note: "Recorded in your ledger",
       href: "/ledger/",
+      tone: "posted",
     },
   ];
   return (
     <>
       <section className="metric-grid" aria-label="Invoice statistics">
-        {metrics.map((metric, i) => (
-          <Card
+        {metrics.map((metric) => (
+          <Link
             key={metric.label}
-            className={`metric-card ${i === 1 && needsReview ? "needs-attention" : ""}`}
+            href={metric.href}
+            className="metric-link"
+            aria-label={`${metric.label}: ${metric.count}. ${metric.note}`}
           >
-            <CardContent className="p-0">
-              <div className="metric-label">
-                <span>{metric.label}</span>
-                <metric.icon className="size-4" />
-              </div>
-              <strong>{metric.count}</strong>
-              <p>{metric.note}</p>
-            </CardContent>
-          </Card>
+            <Card className={`metric-card tone-${metric.tone}`}>
+              <CardContent className="p-0">
+                <div className="metric-label">
+                  <span>{metric.label}</span>
+                  <span className="metric-icon">
+                    <metric.icon className="size-4" />
+                  </span>
+                </div>
+                <strong>{metric.count}</strong>
+                <p>{metric.note}</p>
+              </CardContent>
+            </Card>
+          </Link>
         ))}
       </section>
       <div className="overview-grid">
@@ -174,6 +199,7 @@ function OverviewContent({ stats }: { stats: Stats }) {
             previous={work.isPlaceholderData}
             compact
             readOnly={readOnly}
+            variant={needsReview ? "exceptions" : "default"}
           />
         </section>
         <section className="surface pipeline">
@@ -188,12 +214,16 @@ function OverviewContent({ stats }: { stats: Stats }) {
             aria-label="Invoice counts by current status"
           >
             {distribution.length ? (
-              <ResponsiveContainer width="100%" height={180} minWidth={0}>
+              <ResponsiveContainer
+                width="100%"
+                height={Math.max(150, distribution.length * 38)}
+                minWidth={0}
+              >
                 <BarChart
                   data={distribution}
                   layout="vertical"
                   margin={{ top: 4, right: 24, bottom: 0, left: 0 }}
-                  barSize={8}
+                  barSize={14}
                 >
                   <CartesianGrid horizontal={false} stroke="#e5ebe6" />
                   <XAxis type="number" hide allowDecimals={false} />
@@ -202,8 +232,8 @@ function OverviewContent({ stats }: { stats: Stats }) {
                     dataKey="name"
                     axisLine={false}
                     tickLine={false}
-                    width={103}
-                    tick={{ fontSize: 11, fill: "#52675e" }}
+                    width={112}
+                    tick={{ fontSize: 12, fill: "#3d5248" }}
                   />
                   <ChartTooltip
                     cursor={{ fill: "#eff3ef" }}
@@ -214,11 +244,15 @@ function OverviewContent({ stats }: { stats: Stats }) {
                     }}
                     formatter={(value) => [value, "Invoices"]}
                   />
-                  <Bar dataKey="count" fill="#367a64" radius={[0, 3, 3, 0]}>
+                  <Bar dataKey="count" radius={[0, 4, 4, 0]} isAnimationActive={false}>
+                    {distribution.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
                     <LabelList
                       dataKey="count"
                       position="right"
-                      fontSize={11}
+                      fontSize={12}
+                      fontWeight={600}
                       fill="#172d27"
                     />
                   </Bar>
