@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useEffect, useState } from "react";
 import { Search, Upload, X, RefreshCw } from "lucide-react";
 import { Heading, Pager, useDesk } from "./desk";
@@ -72,7 +72,7 @@ function InvoiceWorklist({ exceptions }: { exceptions: boolean }) {
         title={exceptions ? "Exception queue" : "All invoices"}
         subtitle={
           exceptions
-            ? "Resolve the issues holding invoices for review."
+            ? "Invoices held by blocking rule checks. Open one to compare the source, evidence and suggested next step."
             : "Every document, from receipt to a final decision."
         }
       >
@@ -171,6 +171,7 @@ function InvoiceWorklist({ exceptions }: { exceptions: boolean }) {
           previous={rows.isPlaceholderData}
           filtered={filtered}
           readOnly={readOnly}
+          variant={exceptions ? "exceptions" : "default"}
         />
         <Pager
           page={page}

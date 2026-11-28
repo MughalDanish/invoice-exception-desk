@@ -4,6 +4,9 @@ import {
   auditView,
   decimal,
   financial,
+  issueKind,
+  nextStep,
+  orderedIssues,
   outcome,
   record,
   ruleGuidance,
@@ -194,4 +197,30 @@ test("every actual public fixture rule and audit has a known presentation withou
     for (const e of events as Event[])
       expect(auditView(e).title).not.toBe("Recorded activity");
   expect(JSON.stringify(fixture)).toBe(before);
+});
+
+test("queue reasons are ordered for scanning without dropping unknown codes", () => {
+  expect(
+    orderedIssues(["TAX_RATE_MISMATCH", "ZZZ_NEW_RULE", "DUPLICATE_INVOICE", "TAX_RATE_MISMATCH", "INVALID_DATE"]),
+  ).toEqual(["DUPLICATE_INVOICE", "TAX_RATE_MISMATCH", "INVALID_DATE", "ZZZ_NEW_RULE"]);
+  expect(issueKind("TOTAL_MISMATCH")).toBe("amount");
+  expect(issueKind("DUPLICATE_INVOICE")).toBe("duplicate");
+  expect(issueKind("CURRENCY_MISMATCH")).toBe("supplier");
+  expect(issueKind("UNAPPROVED_VENDOR")).toBe("supplier");
+  expect(issueKind("MISSING_REQUIRED_FIELD")).toBe("data");
+});
+test("next-step guidance follows the actual review gates and never skips approval", () => {
+  const blocker = { rule_code: "TOTAL_MISMATCH", severity: "BLOCKER", passed: false, message: "", expected: null, observed: null };
+  const base = { status: "NEEDS_REVIEW", revision: 2, validated_revision: 2, review_required: true, validations: [blocker], reviews: [] };
+  expect(nextStep(base).label).toBe("Resolve blocking checks");
+  expect(nextStep(base, true).label).toBe("Save or discard corrections");
+  expect(nextStep({ ...base, validated_revision: 1 }).label).toBe("Revalidate revision 2");
+  const clear = { ...base, validations: [{ ...blocker, passed: true }] };
+  expect(nextStep(clear).label).toBe("Approve revision 2");
+  const oldApproval = { id: "r", revision: 1, reviewer: "op", decision: "APPROVE", notes: "", created_at: "" };
+  expect(nextStep({ ...clear, reviews: [oldApproval] }).label).toBe("Approve revision 2");
+  expect(nextStep({ ...clear, reviews: [{ ...oldApproval, revision: 2 }] }).label).toBe("Ready for posting");
+  expect(nextStep({ ...clear, review_required: false, status: "READY_TO_POST" }).label).toBe("Ready for posting");
+  expect(nextStep({ ...base, status: "POSTED" })).toMatchObject({ done: true });
+  expect(nextStep({ ...base, status: "EXTRACTION_FAILED" }).label).toBe("Retry extraction");
 });

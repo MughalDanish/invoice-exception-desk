@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { activeRun, actionLabel, eventMetrics, investigationKeys, reportGaps, reportIsCurrent, safeEvidencePath } from "../src/features/investigations/presentation";
-import type { Investigation } from "../src/features/investigations/types";
+import { activeRun, actionLabel, citationFor, eventMetrics, findingStatusLabel, investigationKeys, reportGaps, reportIsCurrent, runStatusView, safeEvidencePath, sourceKindLabel } from "../src/features/investigations/presentation";
+import type { Investigation, InvestigationReport } from "../src/features/investigations/types";
 const id = "00000000-0000-4000-8000-000000000001";
 const source = "00000000-0000-4000-8000-000000000002";
 const path = `/api/v1/invoices/${id}/evidence/${source}/versions/2`;
@@ -31,4 +31,26 @@ test("unknown recommended actions never turn into financial instructions", () =>
 test("timeline metrics use only known typed telemetry and never prompt data", () => {
   expect(eventMetrics({ tool: "search_evidence", latency_ms: 123, usage: { total_tokens: 50 }, cache_hit: true, prompt: "sensitive source" })).toBe("search_evidence · 123 ms · 50 tokens · Cached tool result");
   expect(eventMetrics({ latency_ms: NaN, usage: { total_tokens: "secret" }, content: "private" })).toBe("");
+});
+test("run status presentation mirrors the API states without inventing progress", () => {
+  const base = { applicable: true, error_code: null };
+  expect(runStatusView({ ...base, status: "QUEUED" })).toMatchObject({ tone: "active", headline: "Investigation queued", stage: 0 });
+  expect(runStatusView({ ...base, status: "QUEUED", error_code: "INVESTIGATION_RETRY_SCHEDULED" }).headline).toBe("Investigation retry scheduled");
+  expect(runStatusView({ ...base, status: "RUNNING" })).toMatchObject({ tone: "active", stage: 1 });
+  expect(runStatusView({ ...base, status: "COMPLETED" })).toMatchObject({ tone: "ready", stage: 2 });
+  expect(runStatusView({ ...base, status: "COMPLETED", applicable: false })).toMatchObject({ tone: "muted", stage: null });
+  expect(runStatusView({ ...base, status: "FAILED", error_code: "INVESTIGATION_DEADLINE" })).toMatchObject({ tone: "error", description: "The run exceeded its time budget.", stage: null });
+  expect(runStatusView({ ...base, status: "FAILED", error_code: "SOMETHING_NEW" }).description).toBe("The worker stopped without a usable report.");
+  for (const status of ["CANCELLED", "STALE"] as const) expect(runStatusView({ ...base, status })).toMatchObject({ tone: "muted", stage: null });
+  expect(runStatusView({ ...base, status: "UNKNOWN" as never }).headline).toBe("Investigation status unknown");
+});
+test("finding labels and citations resolve only exact captured source identities", () => {
+  expect(findingStatusLabel("CONTRADICTED")).toBe("Contradicted by evidence");
+  expect(findingStatusLabel("APPROVED")).toBe("Unclassified finding");
+  const citation = { source_id: source, version: 2, invoice_id: id, supplier_key: "acme", kind: "PO", content_sha256: "a".repeat(64), excerpt: "x", start: 0, end: 1 };
+  const report = { citations: [citation] } as unknown as InvestigationReport;
+  expect(citationFor(report, `source:${source}:v2:${"a".repeat(64)}`)).toBe(citation);
+  expect(citationFor(report, `source:${source}:v1:${"a".repeat(64)}`)).toBeNull();
+  expect(sourceKindLabel("PO")).toBe("Purchase order");
+  expect(sourceKindLabel("<script>")).toBe("Supporting document");
 });
