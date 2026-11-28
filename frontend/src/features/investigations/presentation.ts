@@ -36,3 +36,49 @@ export function eventMetrics(details: Record<string, unknown>): string {
   if (details.cache_hit === true) values.push("Cached tool result");
   return values.join(" · ");
 }
+
+export type RunTone = "active" | "ready" | "error" | "muted";
+export type RunStatusView = { tone: RunTone; headline: string; description: string; stage: number | null };
+// Mirrors the API's InvestigationView states exactly; nothing here infers progress percentages.
+export function runStatusView(run: Pick<Investigation, "status" | "applicable" | "error_code">): RunStatusView {
+  switch (run.status) {
+    case "QUEUED":
+      return run.error_code === "INVESTIGATION_RETRY_SCHEDULED"
+        ? { tone: "active", headline: "Investigation retry scheduled", description: "A transient worker error interrupted this run. The worker retries it automatically within the server's attempt limit.", stage: 0 }
+        : { tone: "active", headline: "Investigation queued", description: "Waiting for the investigation worker to claim this run. You can leave this page.", stage: 0 };
+    case "RUNNING":
+      return { tone: "active", headline: "Investigation running", description: "The worker is gathering scoped evidence. Each step is checkpointed; you can leave this page.", stage: 1 };
+    case "COMPLETED":
+      return run.applicable
+        ? { tone: "ready", headline: "Advisory report ready", description: "Bound to the current saved revision, validation run and evidence.", stage: 2 }
+        : { tone: "muted", headline: "Report no longer current", description: "The invoice changed after this report. Start a new investigation before relying on it.", stage: null };
+    case "FAILED":
+      return { tone: "error", headline: "Investigation failed", description: errorCodeLabel(run.error_code), stage: null };
+    case "CANCELLED":
+      return { tone: "muted", headline: "Investigation cancelled", description: "Cancelled by the requesting operator. No invoice data was changed.", stage: null };
+    case "STALE":
+      return { tone: "muted", headline: "Investigation out of date", description: "The invoice, its validation or its evidence changed after this run started. Its report is withheld.", stage: null };
+    default:
+      return { tone: "muted", headline: "Investigation status unknown", description: "The server returned a status this workspace does not recognize.", stage: null };
+  }
+}
+const errorLabels: Record<string, string> = {
+  INVESTIGATION_RETRIES_EXHAUSTED: "The worker could not finish after its maximum number of attempts.",
+  INVESTIGATION_DEADLINE: "The run exceeded its time budget.",
+  INVESTIGATION_STALE: "The invoice changed while the run was in progress.",
+  MCP_UNAUTHORIZED: "The operator session that started this run is no longer authorized.",
+  INVESTIGATION_INVALID_EVIDENCE_REFERENCES: "The model cited evidence that could not be verified, so the report was withheld.",
+  INVESTIGATION_REPEATED_REPAIR: "The model repeated a rejected draft, so the report was withheld.",
+  INVESTIGATION_REPAIR_EXHAUSTED: "The draft failed policy review after the allowed repairs, so the report was withheld.",
+  INVESTIGATION_FAILED: "The worker stopped without a usable report.",
+};
+export const errorCodeLabel = (code: string | null | undefined) =>
+  (code && errorLabels[code]) || "The worker stopped without a usable report.";
+export const findingStatusLabel = (status: string) => ({
+  SUPPORTED: "Supported by evidence", CONTRADICTED: "Contradicted by evidence", INSUFFICIENT: "Insufficient evidence",
+}[status] || "Unclassified finding");
+export const sourceKindLabel = (kind: string) => ({ PO: "Purchase order", RECEIPT: "Goods receipt", EMAIL: "Supplier email" }[kind] || "Supporting document");
+// The backend citation identity: source:<uuid>:v<version>:<sha256>.
+export function citationFor(report: InvestigationReport, evidenceId: string) {
+  return (report.citations || []).find((c) => `source:${c.source_id}:v${c.version}:${c.content_sha256}` === evidenceId) || null;
+}

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useState, useSyncExternalStore } from "react";
 import { useForm, useFieldArray, useWatch } from "react-hook-form";
 import { useQueryClient, onlineManager } from "@tanstack/react-query";
@@ -308,6 +308,13 @@ export function InvoiceEditor({
         </fieldset>
         {!immutable && (
           <div className="review-actions">
+            <div className="review-actions-heading">
+              <span className="source-tag human">Human decision</span>
+              <p>
+                Only these actions change the invoice. AI suggestions never
+                approve, reject or post.
+              </p>
+            </div>
             <div className="review-notes">
               <Label htmlFor="review-notes">Reason / review notes</Label>
               <Textarea

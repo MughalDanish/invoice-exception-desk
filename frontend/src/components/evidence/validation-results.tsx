@@ -1,4 +1,4 @@
-﻿import type { Rule } from "@/lib/api";
+import type { Rule } from "@/lib/api";
 import { CheckCircle2, ShieldAlert } from "lucide-react";
 import {
   outcome,
@@ -75,9 +75,14 @@ export function ValidationResults({
 }) {
   const groups = validationGroups(rules);
   return (
-    <section className="validation-evidence" aria-label="Validation checks">
+    <section
+      id="validation-checks"
+      className="validation-evidence"
+      aria-label="Validation checks"
+    >
       <div className="section-header">
         <div>
+          <span className="source-tag rules">Rule checks &middot; deterministic</span>
           <h2>Validation checks</h2>
           <p>
             {checked
